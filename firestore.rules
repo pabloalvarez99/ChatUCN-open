@@ -1,0 +1,126 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Helper functions
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isAuthenticated() &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
+    }
+
+    function isModerator() {
+      return isAuthenticated() &&
+        (get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'moderator' ||
+         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin');
+    }
+
+    // Users collection
+    match /users/{userId} {
+      allow read: if isAuthenticated();
+      allow create: if isOwner(userId);
+      allow update: if isOwner(userId) || isAdmin();
+      allow delete: if isAdmin();
+    }
+
+    // Messages collection
+    match /messages/{messageId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated() &&
+        request.resource.data.text is string &&
+        request.resource.data.text.size() > 0 &&
+        request.resource.data.text.size() <= 500 &&
+        request.resource.data.userId == request.auth.uid;
+      allow update: if isOwner(request.resource.data.userId) || isModerator();
+      allow delete: if isOwner(resource.data.userId) || isModerator();
+    }
+
+    // Channels collection
+    match /channels/{channelId} {
+      allow read: if isAuthenticated();
+      allow create: if isAdmin();
+      allow update: if isAdmin();
+      allow delete: if isAdmin();
+    }
+
+    // Direct Messages
+    match /directMessages/{dmId} {
+      allow read: if isAuthenticated() &&
+        (request.auth.uid == resource.data.senderId ||
+         request.auth.uid == resource.data.receiverId);
+      allow create: if isAuthenticated() &&
+        request.auth.uid == request.resource.data.senderId;
+      allow update: if isAuthenticated() &&
+        (request.auth.uid == resource.data.senderId ||
+         request.auth.uid == resource.data.receiverId);
+    }
+
+    // Friendships
+    match /friendships/{friendshipId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated() &&
+        request.auth.uid == request.resource.data.userId1;
+      allow update: if isAuthenticated() &&
+        (request.auth.uid == resource.data.userId1 ||
+         request.auth.uid == resource.data.userId2);
+      allow delete: if isAuthenticated() &&
+        (request.auth.uid == resource.data.userId1 ||
+         request.auth.uid == resource.data.userId2);
+    }
+
+    // Resources
+    match /resources/{resourceId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated();
+      allow update: if isOwner(resource.data.uploaderId) || isModerator();
+      allow delete: if isOwner(resource.data.uploaderId) || isModerator();
+    }
+
+    // Events
+    match /events/{eventId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated();
+      allow update: if isOwner(resource.data.creatorId) || isModerator();
+      allow delete: if isOwner(resource.data.creatorId) || isAdmin();
+    }
+
+    // Groups
+    match /groups/{groupId} {
+      allow read: if isAuthenticated() &&
+        (resource.data.isPrivate == false ||
+         request.auth.uid in resource.data.memberIds);
+      allow create: if isAuthenticated();
+      allow update: if isAuthenticated() &&
+        (request.auth.uid == resource.data.creatorId ||
+         request.auth.uid in resource.data.adminIds);
+      allow delete: if isAuthenticated() &&
+        request.auth.uid == resource.data.creatorId;
+    }
+
+    // Reports
+    match /reports/{reportId} {
+      allow read: if isModerator();
+      allow create: if isAuthenticated();
+      allow update: if isModerator();
+      allow delete: if isAdmin();
+    }
+
+    // Notifications
+    match /notifications/{notificationId} {
+      allow read: if isAuthenticated() &&
+        request.auth.uid == resource.data.userId;
+      allow create: if isAuthenticated();
+      allow update: if isAuthenticated() &&
+        request.auth.uid == resource.data.userId;
+      allow delete: if isAuthenticated() &&
+        request.auth.uid == resource.data.userId;
+    }
+  }
+}
